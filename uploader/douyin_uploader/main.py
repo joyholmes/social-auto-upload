@@ -227,6 +227,7 @@ class DouYinBaseUploader(BaseVideoUploader):
         publish_strategy: str = DOUYIN_PUBLISH_STRATEGY_IMMEDIATE,
         debug: bool = DEBUG_MODE,
         headless: bool = LOCAL_CHROME_HEADLESS,
+        no_publish: bool = False,
     ):
         self.publish_date = publish_date
         self.account_file = account_file
@@ -235,6 +236,7 @@ class DouYinBaseUploader(BaseVideoUploader):
         self.date_format = "%Y年%m月%d日 %H:%M"
         self.local_executable_path = LOCAL_CHROME_PATH
         self.headless = headless
+        self.no_publish = no_publish
 
     async def validate_base_args(self):
         if not os.path.exists(self.account_file):
@@ -384,6 +386,7 @@ class DouYinVideo(DouYinBaseUploader):
         publish_strategy: str = DOUYIN_PUBLISH_STRATEGY_IMMEDIATE,
         debug: bool = DEBUG_MODE,
         headless: bool = LOCAL_CHROME_HEADLESS,
+        no_publish: bool = False,
     ):
         super().__init__(
             publish_date=publish_date,
@@ -391,6 +394,7 @@ class DouYinVideo(DouYinBaseUploader):
             publish_strategy=publish_strategy,
             debug=debug,
             headless=headless,
+            no_publish=no_publish,
         )
         self.title = title
         self.file_path = file_path
@@ -540,6 +544,23 @@ class DouYinVideo(DouYinBaseUploader):
         if self.publish_strategy == DOUYIN_PUBLISH_STRATEGY_SCHEDULED and self.publish_date != 0:
             await self.set_schedule_time_douyin(page, self.publish_date)
 
+        if self.no_publish:
+            # 点击暂存离开/存草稿
+            try:
+                for btn_text in ["暂存离开", "存草稿", "保存草稿", "存为草稿"]:
+                    btn = page.locator(f'button:has-text("{btn_text}")')
+                    if await btn.count() > 0:
+                        await btn.click()
+                        douyin_logger.success(_msg("🥳", "已保存为草稿，请去草稿箱审核发布"))
+                        break
+                else:
+                    raise Exception("未找到草稿按钮")
+            except Exception as e:
+                douyin_logger.success(_msg("🥳", f"内容已填写完成，请手动保存草稿: {e}"))
+            await context.storage_state(path=self.account_file)
+            douyin_logger.success(_msg("🥳", "cookie 更新完毕"))
+            return  # 不点击发布，不关闭浏览器
+
         while True:
             try:
                 publish_button = page.get_by_role("button", name="发布", exact=True)
@@ -565,8 +586,11 @@ class DouYinVideo(DouYinBaseUploader):
         await browser.close()
 
     async def douyin_upload_video(self):
-        async with async_playwright() as playwright:
+        playwright = await async_playwright().start()
+        try:
             await self.upload(playwright)
+        finally:
+            await playwright.stop()
 
     async def main(self):
         await self.douyin_upload_video()
@@ -584,6 +608,7 @@ class DouYinNote(DouYinBaseUploader):
         publish_strategy: str = DOUYIN_PUBLISH_STRATEGY_IMMEDIATE,
         debug: bool = DEBUG_MODE,
         headless: bool = LOCAL_CHROME_HEADLESS,
+        no_publish: bool = False,
     ):
         super().__init__(
             publish_date=publish_date,
@@ -591,6 +616,7 @@ class DouYinNote(DouYinBaseUploader):
             publish_strategy=publish_strategy,
             debug=debug,
             headless=headless,
+            no_publish=no_publish,
         )
         self.image_paths = image_paths
         self.note = note or ""
@@ -644,6 +670,21 @@ class DouYinNote(DouYinBaseUploader):
         if self.publish_strategy == DOUYIN_PUBLISH_STRATEGY_SCHEDULED and self.publish_date != 0:
             await self.set_schedule_time_douyin(page, self.publish_date)
 
+        if self.no_publish:
+            # 点击暂存离开/存草稿
+            try:
+                for btn_text in ["暂存离开", "存草稿", "保存草稿", "存为草稿"]:
+                    btn = page.locator(f'button:has-text("{btn_text}")')
+                    if await btn.count() > 0:
+                        await btn.click()
+                        douyin_logger.success(_msg("🥳", "已保存为草稿，请去草稿箱审核发布"))
+                        break
+                else:
+                    raise Exception("未找到草稿按钮")
+            except Exception as e:
+                douyin_logger.success(_msg("🥳", f"内容已填写完成，请手动保存草稿: {e}"))
+            return  # 不点击发布
+
         while True:
             try:
                 publish_button = page.get_by_role("button", name="发布", exact=True)
@@ -684,10 +725,19 @@ class DouYinNote(DouYinBaseUploader):
             if upload_success:
                 await context.storage_state(path=self.account_file)
                 douyin_logger.success(_msg("🥳", "cookie 更新完毕"))
-                await asyncio.sleep(2)
-            await context.close()
-            await browser.close()
+                if self.no_publish:
+                    douyin_logger.info(_msg("🧍", "浏览器保持打开，请手动发布后自行关闭"))
+                else:
+                    await asyncio.sleep(2)
+                    await context.close()
+                    await browser.close()
+            else:
+                await context.close()
+                await browser.close()
 
     async def douyin_upload_note(self):
-        async with async_playwright() as playwright:
+        playwright = await async_playwright().start()
+        try:
             await self.upload(playwright)
+        finally:
+            await playwright.stop()

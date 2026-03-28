@@ -281,6 +281,7 @@ class XiaoHongShuBaseUploader(BaseVideoUploader):
         publish_strategy: str = XIAOHONGSHU_PUBLISH_STRATEGY_IMMEDIATE,
         debug: bool = DEBUG_MODE,
         headless: bool = LOCAL_CHROME_HEADLESS,
+        no_publish: bool = False,
     ):
         self.publish_date = publish_date
         self.account_file = str(account_file)
@@ -289,6 +290,7 @@ class XiaoHongShuBaseUploader(BaseVideoUploader):
         self.date_format = "%Y年%m月%d日 %H:%M"
         self.local_executable_path = LOCAL_CHROME_PATH
         self.headless = headless
+        self.no_publish = no_publish
 
     async def validate_base_args(self):
         if not os.path.exists(self.account_file):
@@ -427,6 +429,7 @@ class XiaoHongShuVideo(XiaoHongShuBaseUploader):
         publish_strategy: str = XIAOHONGSHU_PUBLISH_STRATEGY_IMMEDIATE,
         debug: bool = DEBUG_MODE,
         headless: bool = LOCAL_CHROME_HEADLESS,
+        no_publish: bool = False,
     ):
         super().__init__(
             publish_date=publish_date,
@@ -434,6 +437,7 @@ class XiaoHongShuVideo(XiaoHongShuBaseUploader):
             publish_strategy=publish_strategy,
             debug=debug,
             headless=headless,
+            no_publish=no_publish,
         )
         self.title = title
         self.file_path = file_path
@@ -523,6 +527,21 @@ class XiaoHongShuVideo(XiaoHongShuBaseUploader):
         if self.publish_strategy == XIAOHONGSHU_PUBLISH_STRATEGY_SCHEDULED and self.publish_date != 0:
             await self.set_schedule_time_xiaohongshu(page, self.publish_date)
 
+        if self.no_publish:
+            # 点击暂存离开
+            try:
+                for btn_text in ["暂存离开", "存为草稿", "保存草稿", "存草稿"]:
+                    btn = page.locator(f'button:has-text("{btn_text}")')
+                    if await btn.count() > 0:
+                        await btn.click()
+                        xiaohongshu_logger.success(_msg("🥳", "已保存为草稿，请去草稿箱审核发布"))
+                        break
+                else:
+                    raise Exception("未找到草稿按钮")
+            except Exception as e:
+                xiaohongshu_logger.success(_msg("🥳", f"内容已填写完成，请手动保存草稿: {e}"))
+            return  # 不点击发布，直接返回
+
         while True:
             try:
                 if self.publish_strategy == XIAOHONGSHU_PUBLISH_STRATEGY_SCHEDULED:
@@ -558,12 +577,19 @@ class XiaoHongShuVideo(XiaoHongShuBaseUploader):
             await context.storage_state(path=self.account_file)
             xiaohongshu_logger.success(_msg("🥳", "cookie 更新完毕"))
         finally:
-            await context.close()
-            await browser.close()
+            if self.no_publish:
+                xiaohongshu_logger.info(_msg("🧍", "浏览器保持打开，请手动发布后自行关闭"))
+                # 不关闭浏览器，让用户自己操作
+            else:
+                await context.close()
+                await browser.close()
 
     async def xiaohongshu_upload_video(self):
-        async with async_playwright() as playwright:
+        playwright = await async_playwright().start()
+        try:
             await self.upload(playwright)
+        finally:
+            await playwright.stop()
 
     async def main(self):
         await self.xiaohongshu_upload_video()
@@ -582,6 +608,7 @@ class XiaoHongShuNote(XiaoHongShuBaseUploader):
         publish_strategy: str = XIAOHONGSHU_PUBLISH_STRATEGY_IMMEDIATE,
         debug: bool = DEBUG_MODE,
         headless: bool = LOCAL_CHROME_HEADLESS,
+        no_publish: bool = False,
     ):
         super().__init__(
             publish_date=publish_date,
@@ -589,6 +616,7 @@ class XiaoHongShuNote(XiaoHongShuBaseUploader):
             publish_strategy=publish_strategy,
             debug=debug,
             headless=headless,
+            no_publish=no_publish,
         )
         self.image_paths = image_paths
         self.note = note or ""
@@ -641,6 +669,21 @@ class XiaoHongShuNote(XiaoHongShuBaseUploader):
         if self.publish_strategy == XIAOHONGSHU_PUBLISH_STRATEGY_SCHEDULED and self.publish_date != 0:
             await self.set_schedule_time_xiaohongshu(page, self.publish_date)
 
+        if self.no_publish:
+            # 点击暂存离开
+            try:
+                for btn_text in ["暂存离开", "存为草稿", "保存草稿", "存草稿"]:
+                    btn = page.locator(f'button:has-text("{btn_text}")')
+                    if await btn.count() > 0:
+                        await btn.click()
+                        xiaohongshu_logger.success(_msg("🥳", "已保存为草稿，请去草稿箱审核发布"))
+                        break
+                else:
+                    raise Exception("未找到草稿按钮")
+            except Exception as e:
+                xiaohongshu_logger.success(_msg("🥳", f"内容已填写完成，请手动保存草稿: {e}"))
+            return  # 不点击发布，直接返回
+
         while True:
             try:
                 if self.publish_strategy == XIAOHONGSHU_PUBLISH_STRATEGY_SCHEDULED:
@@ -676,12 +719,19 @@ class XiaoHongShuNote(XiaoHongShuBaseUploader):
             await context.storage_state(path=self.account_file)
             xiaohongshu_logger.success(_msg("🥳", "cookie 更新完毕"))
         finally:
-            await context.close()
-            await browser.close()
+            if self.no_publish:
+                xiaohongshu_logger.info(_msg("🧍", "浏览器保持打开，请手动发布后自行关闭"))
+                # 不关闭浏览器，让用户自己操作
+            else:
+                await context.close()
+                await browser.close()
 
     async def xiaohongshu_upload_note(self):
-        async with async_playwright() as playwright:
+        playwright = await async_playwright().start()
+        try:
             await self.upload(playwright)
+        finally:
+            await playwright.stop()
 
     async def main(self):
         await self.xiaohongshu_upload_note()
